@@ -78,6 +78,9 @@ const ICONS = {
     search:  svg('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>', stroke),
     mail:    svg('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>', stroke),
     github:  svg('<path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/>', stroke),
+    heart:   svg('<path d="M12 20.5s-7.5-4.6-9.2-9.3C1.6 7.8 3.9 4.5 7.3 4.5c2 0 3.6 1.1 4.7 2.7 1.1-1.6 2.7-2.7 4.7-2.7 3.4 0 5.7 3.3 4.5 6.7-1.7 4.7-9.2 9.3-9.2 9.3z"/>', stroke),
+    expand:  svg('<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>', stroke),
+    install: svg('<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>', stroke),
     arrow:   svg('<path d="M7 17 17 7M8 7h9v9"/>', stroke),
 };
 
@@ -111,6 +114,10 @@ const menuToggle = document.getElementById('menuToggle');
 const root = document.documentElement;
 const body = document.body;
 const shuffleBtn = document.getElementById('shuffleBtn');
+const favBtn = document.getElementById('favBtn');
+const focusBtn = document.getElementById('focusBtn');
+const installBtn = document.getElementById('installBtn');
+const focusMode = document.getElementById('focusMode');
 
 // ---------- STATE ----------
 let filteredTracks = tracksData.slice(); // tracks currently shown / navigable
@@ -120,6 +127,67 @@ let isShuffleOn = false;
 
 let currentSearchTerm = '';
 let currentFilterType = 'all';
+
+// ---------- PERSISTENCE (resume + favorites) ----------
+function readJSON(key, fallback) {
+    try {
+        const value = JSON.parse(localStorage.getItem(key));
+        return value ?? fallback;
+    } catch {
+        return fallback;
+    }
+}
+
+// { [src]: { t: seconds, d: duration } } — where each track was left
+let positions = readJSON('sg_positions', {});
+let favorites = new Set(readJSON('sg_favorites', []));
+let lastSaveAt = 0;
+let isRestoring = false; // true while we seek to a saved position
+
+function savePosition(force = false) {
+    if (!currentSrc || isRestoring || isNaN(player.duration)) return;
+    if (!force && Date.now() - lastSaveAt < 5000) return;
+    lastSaveAt = Date.now();
+
+    const t = player.currentTime;
+    const d = player.duration;
+    // nothing worth resuming at the very start or the very end
+    if (t < 15 || t > d - 20) delete positions[currentSrc];
+    else positions[currentSrc] = { t: Math.round(t), d: Math.round(d) };
+
+    localStorage.setItem('sg_positions', JSON.stringify(positions));
+    localStorage.setItem('sg_last', currentSrc);
+}
+
+function isFavorite(src) {
+    return favorites.has(src);
+}
+
+function toggleFavorite(src) {
+    if (!src) return;
+    if (favorites.has(src)) favorites.delete(src);
+    else favorites.add(src);
+    localStorage.setItem('sg_favorites', JSON.stringify([...favorites]));
+    updateFavoriteButtons();
+    if (currentFilterType === 'favorites') applyFilters();
+}
+
+function updateFavoriteButtons() {
+    document.querySelectorAll('.track-fav').forEach(btn => {
+        const on = isFavorite(btn.dataset.src);
+        btn.classList.toggle('is-fav', on);
+        btn.setAttribute('aria-pressed', on);
+        btn.setAttribute('aria-label', on ? 'Remove from favorites' : 'Add to favorites');
+    });
+    if (favBtn) {
+        const on = isFavorite(currentSrc);
+        favBtn.classList.toggle('is-fav', on);
+        favBtn.setAttribute('aria-pressed', on);
+        favBtn.setAttribute('aria-label', on ? 'Remove from favorites' : 'Add to favorites');
+    }
+    const count = document.getElementById('favCount');
+    if (count) count.textContent = favorites.size ? favorites.size : '';
+}
 
 // ---------- RANGE FILL (custom slider styling) ----------
 function updateRangeFill(input) {
@@ -161,6 +229,9 @@ function updatePlayIcon() {
     playPauseBtn.innerHTML = playing ? ICONS.pause : ICONS.play;
     playPauseBtn.setAttribute('aria-label', playing ? 'Pause' : 'Play');
     body.classList.toggle('is-playing', playing);
+    const focusPlay = document.getElementById('focusPlay');
+    if (focusPlay) focusPlay.innerHTML = playing ? ICONS.pause : ICONS.play;
+    if ('mediaSession' in navigator) navigator.mediaSession.playbackState = playing ? 'playing' : 'paused';
     markActiveCard();
 }
 
@@ -201,7 +272,7 @@ function shufflePlay() {
 }
 
 // ---------- PLAY / LOAD ----------
-function playTrack(src) {
+function playTrack(src, { autoplay = true } = {}) {
     currentFilteredIndex = filteredTracks.findIndex(t => t.src === src);
 
     // if not found in filtered selection, fall back to the full list
@@ -217,9 +288,26 @@ function playTrack(src) {
 
     document.title = `SilentGroove - ${track.name}`;
 
+    savePosition(true); // remember where the previous track was left
+    isRestoring = false;
+
     currentSrc = track.src;
     player.src = track.src;
-    player.play().catch(() => {}); // play may fail if not user gesture
+    localStorage.setItem('sg_last', track.src);
+
+    // resume from the saved position, if any
+    const saved = positions[track.src];
+    if (saved) {
+        isRestoring = true;
+        player.addEventListener('loadedmetadata', () => {
+            if (saved.t < player.duration - 20) player.currentTime = saved.t;
+            isRestoring = false;
+            refreshTimeDisplay();
+        }, { once: true });
+    }
+    lastSaveAt = Date.now();
+
+    if (autoplay) player.play().catch(() => {}); // play may fail if not user gesture
     currentTrack.textContent = track.name || 'Unknown';
     currentTrack.title = track.name || '';
     if (currentCategory) {
@@ -236,6 +324,9 @@ function playTrack(src) {
     }
     showPlayerBar();
     markActiveCard();
+    updateFavoriteButtons();
+    updateMediaSession(track);
+    updateFocusContent();
 }
 
 // ---------- EVENTS: player ----------
@@ -248,18 +339,45 @@ playPauseBtn?.addEventListener('click', () => {
 player.addEventListener('play', updatePlayIcon);
 player.addEventListener('pause', updatePlayIcon);
 
-player.addEventListener('timeupdate', () => {
-    if (!isNaN(player.duration) && progress) {
+function refreshTimeDisplay() {
+    if (isNaN(player.duration)) return;
+    if (progress) {
         progress.max = player.duration;
         progress.value = player.currentTime;
         updateRangeFill(progress);
-        if (currentTime) currentTime.textContent = formatTime(player.currentTime);
-        if (duration) duration.textContent = formatTime(player.duration);
     }
+    if (currentTime) currentTime.textContent = formatTime(player.currentTime);
+    if (duration) duration.textContent = formatTime(player.duration);
+    const focusBar = document.getElementById('focusProgress');
+    if (focusBar) focusBar.style.width = `${(player.currentTime / player.duration) * 100}%`;
+}
+
+player.addEventListener('timeupdate', () => {
+    refreshTimeDisplay();
+    savePosition();
 });
+
+player.addEventListener('loadedmetadata', () => {
+    refreshTimeDisplay();
+    updatePositionState();
+});
+player.addEventListener('seeked', updatePositionState);
+player.addEventListener('play', updatePositionState);
+player.addEventListener('pause', () => savePosition(true));
+
+// save the position when the tab is hidden or closed
+document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') savePosition(true);
+});
+window.addEventListener('pagehide', () => savePosition(true));
 
 // when track ends -> advance inside filteredTracks (loop to first)
 player.addEventListener('ended', () => {
+    // finished: forget its position
+    if (currentSrc && positions[currentSrc]) {
+        delete positions[currentSrc];
+        localStorage.setItem('sg_positions', JSON.stringify(positions));
+    }
     if (filteredTracks.length === 0) return;
     if (isShuffleOn) {
         shufflePlay();
@@ -324,6 +442,8 @@ function loadGallery(tracks = filteredTracks) {
     tracks.forEach((track, i) => {
         const { length, title } = splitTrackName(track.name);
         const cat = CATEGORIES[track.type];
+        const resume = positions[track.src];
+        const resumePct = resume && resume.d ? Math.min(100, (resume.t / resume.d) * 100).toFixed(1) : 0;
 
         const card = document.createElement('article');
         card.className = 'track';
@@ -337,8 +457,10 @@ function loadGallery(tracks = filteredTracks) {
             <div class="track-cover">
                 <img src="${escapeHTML(track.img)}" alt="" loading="lazy" decoding="async">
                 ${length ? `<span class="track-length">${escapeHTML(length)}</span>` : ''}
+                <button type="button" class="track-fav" data-src="${escapeHTML(track.src)}">${ICONS.heart}</button>
                 <span class="track-play" aria-hidden="true">${ICONS.play}</span>
                 <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+                ${resume ? `<span class="track-resume" title="Resume at ${formatTime(resume.t)}"><i style="width:${resumePct}%"></i></span>` : ''}
             </div>
             <div class="track-meta">
                 <h3 class="track-title">${escapeHTML(title)}</h3>
@@ -359,7 +481,12 @@ function loadGallery(tracks = filteredTracks) {
         };
         card.addEventListener('click', activate);
         card.addEventListener('keydown', (e) => {
+            if (e.target !== card) return;
             if (e.key === 'Enter') { e.preventDefault(); activate(); }
+        });
+        card.querySelector('.track-fav').addEventListener('click', (e) => {
+            e.stopPropagation();
+            toggleFavorite(track.src);
         });
         gallery.appendChild(card);
     });
@@ -368,9 +495,15 @@ function loadGallery(tracks = filteredTracks) {
     if (count) count.textContent = `${tracks.length} session${tracks.length === 1 ? '' : 's'}`;
 
     const empty = document.getElementById('emptyState');
-    if (empty) empty.hidden = tracks.length > 0;
+    if (empty) {
+        empty.hidden = tracks.length > 0;
+        empty.textContent = currentFilterType === 'favorites' && !currentSearchTerm
+            ? 'No favorites yet. Tap the ♡ on a session to save it here.'
+            : 'No session matches your search 🌙';
+    }
 
     markActiveCard();
+    updateFavoriteButtons();
 }
 
 function applyFilters() {
@@ -379,9 +512,10 @@ function applyFilters() {
 
     currentSearchTerm = (searchBar.value || '').toLowerCase().trim();
 
-    const tracksByType = (currentFilterType === 'all')
-        ? tracksData.slice()
-        : tracksData.filter(t => t.type === currentFilterType);
+    let tracksByType;
+    if (currentFilterType === 'all') tracksByType = tracksData.slice();
+    else if (currentFilterType === 'favorites') tracksByType = tracksData.filter(t => favorites.has(t.src));
+    else tracksByType = tracksData.filter(t => t.type === currentFilterType);
 
     filteredTracks = tracksByType.filter(t =>
         t.name.toLowerCase().includes(currentSearchTerm)
@@ -416,7 +550,10 @@ function loadPage(page) {
             const chips = Object.entries(CATEGORIES).map(([type, c]) => `
                 <button type="button" class="chip" data-type="${type}" aria-pressed="false">
                     <span aria-hidden="true">${c.emoji}</span>${c.label}
-                </button>`).join('');
+                </button>`).join('') + `
+                <button type="button" class="chip chip-fav" data-type="favorites" aria-pressed="false">
+                    ${ICONS.heart}Favorites<span id="favCount" class="chip-count"></span>
+                </button>`;
 
             mainContent.innerHTML = `
                 <section class="hero">
@@ -486,6 +623,8 @@ function loadPage(page) {
                         <li><kbd>←</kbd><span>Go back to the previous track</span></li>
                         <li><kbd>M</kbd><span>Toggle the sound (Mute / Unmute)</span></li>
                         <li><kbd>S</kbd><span>Toggle shuffle mode (Shuffle On / Off)</span></li>
+                        <li><kbd>L</kbd><span>Add / remove the current track from your favorites</span></li>
+                        <li><kbd>F</kbd><span>Open / close the full-screen focus mode</span></li>
                     </ul>
                 </div>
             `;
@@ -581,6 +720,147 @@ themeToggle?.addEventListener('click', () => {
     localStorage.setItem('theme', isDark ? 'dark' : 'light');
 });
 
+// ---------- MEDIA SESSION (lock screen, headphones, media keys) ----------
+function setupMediaSession() {
+    if (!('mediaSession' in navigator)) return;
+    const handlers = {
+        play: () => player.play(),
+        pause: () => player.pause(),
+        previoustrack: () => prevBtn?.click(),
+        nexttrack: () => nextBtn?.click(),
+        seekbackward: (d) => { player.currentTime = Math.max(0, player.currentTime - (d.seekOffset || 10)); },
+        seekforward: (d) => { player.currentTime = Math.min(player.duration || 0, player.currentTime + (d.seekOffset || 10)); },
+        seekto: (d) => { if (d.seekTime != null) player.currentTime = d.seekTime; },
+        stop: () => player.pause(),
+    };
+    for (const [action, handler] of Object.entries(handlers)) {
+        try { navigator.mediaSession.setActionHandler(action, handler); } catch { /* unsupported action */ }
+    }
+}
+
+function updateMediaSession(track) {
+    if (!('mediaSession' in navigator) || !track) return;
+    const cat = CATEGORIES[track.type];
+    const artwork = new URL(track.img, location.href).href;
+    try {
+        navigator.mediaSession.metadata = new MediaMetadata({
+            title: track.name,
+            artist: 'SilentGroove',
+            album: cat ? cat.label : '',
+            artwork: [
+                { src: artwork, sizes: '512x512' },
+                { src: new URL('logo/pwa-512.png', location.href).href, sizes: '512x512', type: 'image/png' },
+            ],
+        });
+    } catch { /* MediaMetadata unsupported */ }
+}
+
+function updatePositionState() {
+    if (!('mediaSession' in navigator) || !navigator.mediaSession.setPositionState) return;
+    if (!isFinite(player.duration) || player.duration <= 0) return;
+    try {
+        navigator.mediaSession.setPositionState({
+            duration: player.duration,
+            playbackRate: player.playbackRate,
+            position: Math.min(player.currentTime, player.duration),
+        });
+    } catch { /* ignore */ }
+}
+
+// ---------- PLAYER EXTRA BUTTONS ----------
+favBtn?.addEventListener('click', () => toggleFavorite(currentSrc));
+focusBtn?.addEventListener('click', () => openFocus());
+playerThumbnail?.addEventListener('click', () => openFocus());
+
+// ---------- FOCUS MODE (full screen) ----------
+let clockTimer = null;
+
+function isFocusOpen() {
+    return focusMode && !focusMode.hidden;
+}
+
+function updateClock() {
+    const now = new Date();
+    const clock = document.getElementById('focusClock');
+    const date = document.getElementById('focusDate');
+    if (clock) clock.textContent = now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false });
+    if (date) date.textContent = now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+}
+
+function updateFocusContent() {
+    if (!focusMode) return;
+    const track = tracksData.find(t => t.src === currentSrc);
+    const cover = document.getElementById('focusCover');
+    const bg = focusMode.querySelector('.focus-bg');
+    const title = document.getElementById('focusTitle');
+    const sub = document.getElementById('focusSub');
+    if (!track) return;
+    const cat = CATEGORIES[track.type];
+    if (cover) { cover.src = track.img; cover.alt = track.name; }
+    if (bg) bg.style.backgroundImage = `url("${encodeURI(track.img)}")`;
+    if (title) title.textContent = track.name;
+    if (sub) sub.textContent = cat ? `${cat.emoji} ${cat.label}` : '';
+    refreshTimeDisplay();
+}
+
+function openFocus() {
+    if (!focusMode || !currentSrc) return;
+    updateFocusContent();
+    updateClock();
+    updatePlayIcon();
+    focusMode.hidden = false;
+    body.classList.add('focus-open');
+    clearInterval(clockTimer);
+    clockTimer = setInterval(updateClock, 1000);
+    if (document.fullscreenEnabled && !document.fullscreenElement) {
+        root.requestFullscreen?.().catch(() => {});
+    }
+}
+
+function closeFocus() {
+    if (!focusMode) return;
+    focusMode.hidden = true;
+    body.classList.remove('focus-open');
+    clearInterval(clockTimer);
+    if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+}
+
+// leaving full screen with Esc also closes focus mode
+document.addEventListener('fullscreenchange', () => {
+    if (!document.fullscreenElement && isFocusOpen()) closeFocus();
+});
+
+document.getElementById('focusClose')?.addEventListener('click', closeFocus);
+document.getElementById('focusPlay')?.addEventListener('click', () => playPauseBtn?.click());
+document.getElementById('focusPrev')?.addEventListener('click', () => prevBtn?.click());
+document.getElementById('focusNext')?.addEventListener('click', () => nextBtn?.click());
+
+// ---------- PWA (installable app + offline shell) ----------
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    window.addEventListener('load', () => {
+        navigator.serviceWorker.register('sw.js').catch(() => {});
+    });
+}
+
+let deferredInstall = null;
+window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstall = e;
+    if (installBtn) installBtn.hidden = false;
+});
+
+installBtn?.addEventListener('click', async () => {
+    if (!deferredInstall) return;
+    deferredInstall.prompt();
+    await deferredInstall.userChoice.catch(() => {});
+    deferredInstall = null;
+    installBtn.hidden = true;
+});
+
+window.addEventListener('appinstalled', () => {
+    if (installBtn) installBtn.hidden = true;
+});
+
 // ---------- KEYBOARD SHORTCUTS ----------
 document.addEventListener('keydown', (e) => {
     // Ignore shortcuts while typing in a text field
@@ -596,6 +876,11 @@ document.addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
 
     const key = e.key.toLowerCase();
+
+    if (key === 'escape' && isFocusOpen()) {
+        closeFocus();
+        return;
+    }
 
     switch (key) {
         case ' ':
@@ -616,6 +901,12 @@ document.addEventListener('keydown', (e) => {
         case 's':
             shuffleBtn?.click();
             break;
+        case 'l':
+            toggleFavorite(currentSrc);
+            break;
+        case 'f':
+            if (isFocusOpen()) closeFocus(); else openFocus();
+            break;
     }
 });
 
@@ -624,7 +915,17 @@ if (playPauseBtn) playPauseBtn.innerHTML = ICONS.play;
 if (prevBtn) prevBtn.innerHTML = ICONS.prev;
 if (nextBtn) nextBtn.innerHTML = ICONS.next;
 if (menuToggle) menuToggle.innerHTML = ICONS.menu;
+if (favBtn) favBtn.innerHTML = ICONS.heart;
+if (focusBtn) focusBtn.innerHTML = ICONS.expand;
+if (installBtn) installBtn.innerHTML = ICONS.install;
 updateMuteIcon();
 updateShuffleIcon();
+setupMediaSession();
 loadPage('home');
 hidePlayerBar(); // hide until a track is played
+
+// restore the last track (paused, at its saved position)
+const lastSrc = localStorage.getItem('sg_last');
+if (lastSrc && tracksData.some(t => t.src === lastSrc)) {
+    playTrack(lastSrc, { autoplay: false });
+}

@@ -92,6 +92,10 @@ body.has-player {
     padding-bottom: 140px;
 }
 
+[hidden] {
+    display: none !important;
+}
+
 img {
     display: block;
     max-width: 100%;
@@ -1219,8 +1223,13 @@ input[type="range"].range:focus-visible {
         height: 42px;
     }
 
-    .volume-control {
+    .player-right {
         display: none;
+    }
+
+    .track-fav {
+        opacity: 1;
+        transform: none;
     }
 }
 
@@ -1243,5 +1252,338 @@ input[type="range"].range:focus-visible {
 
     .gallery {
         grid-template-columns: repeat(4, 1fr);
+    }
+}
+
+/* =========================================================
+   FEATURES: favorites, resume, focus mode, install
+   ========================================================= */
+:root {
+    --fav: #f43f5e;
+}
+
+.is-fav svg path {
+    fill: currentColor;
+}
+
+/* heart on cards */
+.track-fav {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    z-index: 3;
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    color: #fff;
+    background: rgba(10, 12, 18, 0.5);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    border-radius: 50%;
+    opacity: 0;
+    transform: scale(0.85);
+    transition: opacity 0.25s ease, transform 0.25s var(--ease), color 0.2s ease, background-color 0.2s ease;
+}
+
+.track-fav svg {
+    width: 18px;
+    height: 18px;
+}
+
+.track:hover .track-fav,
+.track:focus-within .track-fav,
+.track-fav.is-fav {
+    opacity: 1;
+    transform: scale(1);
+}
+
+.track-fav:hover {
+    background: rgba(10, 12, 18, 0.75);
+    transform: scale(1.08);
+}
+
+.track-fav.is-fav {
+    color: var(--fav);
+}
+
+.track-fav.is-fav svg {
+    animation: heartPop 0.35s var(--ease);
+}
+
+@media (hover: none) {
+    .track-fav {
+        opacity: 1;
+        transform: none;
+    }
+}
+
+/* favorites chip */
+.chip-fav svg {
+    width: 16px;
+    height: 16px;
+    color: var(--fav);
+}
+
+.chip-fav.active svg {
+    color: #04130d;
+}
+
+.chip-fav.active svg path {
+    fill: currentColor;
+}
+
+.chip-count:not(:empty) {
+    min-width: 20px;
+    padding: 0 6px;
+    font-size: 0.72rem;
+    line-height: 20px;
+    text-align: center;
+    color: var(--text-2);
+    background: var(--surface-2);
+    border-radius: 999px;
+}
+
+.chip.active .chip-count:not(:empty) {
+    color: #04130d;
+    background: rgba(255, 255, 255, 0.45);
+}
+
+/* resume bar at the bottom of a cover */
+.track-resume {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 2;
+    height: 4px;
+    background: rgba(255, 255, 255, 0.28);
+}
+
+.track-resume i {
+    display: block;
+    height: 100%;
+    background: var(--accent-gradient);
+    border-radius: 0 2px 2px 0;
+}
+
+/* player extras */
+.fav-btn {
+    flex-shrink: 0;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    color: var(--muted);
+}
+
+.fav-btn.is-fav {
+    color: var(--fav);
+}
+
+.fav-btn svg {
+    width: 19px;
+    height: 19px;
+}
+
+.player-thumb {
+    cursor: zoom-in;
+    transition: transform 0.25s var(--ease);
+}
+
+.player-thumb:hover {
+    transform: scale(1.05);
+}
+
+.player-right {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+    min-width: 0;
+}
+
+.player-right #focusBtn svg {
+    width: 18px;
+    height: 18px;
+}
+
+.install-btn {
+    color: var(--accent-strong);
+    border: 1px solid var(--accent);
+    background: var(--accent-soft);
+}
+
+.dark-mode .install-btn {
+    color: var(--accent);
+}
+
+/* focus mode */
+body.focus-open {
+    overflow: hidden;
+}
+
+.focus-mode {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    color: #fff;
+    background: #05060a;
+    animation: focusIn 0.5s var(--ease) both;
+}
+
+.focus-bg {
+    position: absolute;
+    inset: -60px;
+    background-size: cover;
+    background-position: center;
+    filter: blur(48px) brightness(0.45) saturate(1.3);
+    transform: scale(1.1);
+}
+
+.focus-mode::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(ellipse at center, transparent 0%, rgba(0, 0, 0, 0.55) 100%);
+    pointer-events: none;
+}
+
+.focus-close {
+    position: absolute;
+    top: 20px;
+    right: 20px;
+    z-index: 2;
+    color: rgba(255, 255, 255, 0.8);
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.focus-close:hover {
+    color: #fff;
+    background: rgba(255, 255, 255, 0.16);
+}
+
+.focus-content {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: min(560px, 100% - 48px);
+    text-align: center;
+}
+
+.focus-clock {
+    font-size: clamp(4.5rem, 15vw, 9rem);
+    font-weight: 800;
+    line-height: 1;
+    letter-spacing: -0.05em;
+    font-variant-numeric: tabular-nums;
+    text-shadow: 0 10px 40px rgba(0, 0, 0, 0.35);
+}
+
+.focus-date {
+    margin-top: 10px;
+    font-size: 1rem;
+    font-weight: 500;
+    color: rgba(255, 255, 255, 0.65);
+    text-transform: capitalize;
+}
+
+.focus-cover {
+    width: clamp(140px, 26vh, 220px);
+    aspect-ratio: 1;
+    margin: clamp(24px, 5vh, 48px) 0 20px;
+    object-fit: cover;
+    border-radius: 22px;
+    box-shadow: 0 30px 60px -20px rgba(0, 0, 0, 0.8);
+}
+
+body.is-playing .focus-cover {
+    animation: breathe 5s ease-in-out infinite;
+}
+
+.focus-title {
+    max-width: 100%;
+    font-size: 1.35rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.focus-sub {
+    margin-top: 4px;
+    font-size: 0.9rem;
+    color: rgba(255, 255, 255, 0.6);
+}
+
+.focus-progress {
+    width: min(320px, 100%);
+    height: 4px;
+    margin: 22px 0 18px;
+    overflow: hidden;
+    background: rgba(255, 255, 255, 0.18);
+    border-radius: 999px;
+}
+
+.focus-progress i {
+    display: block;
+    width: 0;
+    height: 100%;
+    background: var(--accent-gradient);
+    border-radius: 999px;
+    transition: width 0.3s linear;
+}
+
+.focus-controls {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+}
+
+.focus-controls .icon-btn {
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    color: rgba(255, 255, 255, 0.85);
+}
+
+.focus-controls .icon-btn:hover {
+    color: #fff;
+    background: rgba(255, 255, 255, 0.12);
+}
+
+.focus-play {
+    width: 64px;
+    height: 64px;
+    color: #05060a;
+    background: #fff;
+}
+
+.focus-play svg {
+    width: 26px;
+    height: 26px;
+}
+
+@keyframes focusIn {
+    from { opacity: 0; transform: scale(1.02); }
+    to   { opacity: 1; transform: none; }
+}
+
+@keyframes heartPop {
+    0%   { transform: scale(1); }
+    40%  { transform: scale(1.3); }
+    100% { transform: scale(1); }
+}
+
+@media (max-width: 768px) {
+    .player-right {
+        display: none;
     }
 }
