@@ -2,10 +2,24 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="SilentGroove — long-form lo-fi, ambient and focus music. Free, no ads, no account.">
+<meta name="theme-color" content="#f6f7fb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b0d12" media="(prefers-color-scheme: dark)">
 <title>SilentGroove</title>
-<link rel="stylesheet" href="style.css?v=2">
+<link rel="stylesheet" href="style.css?v=3">
 <link rel="icon" href="logo/icon.ico" type="image/x-icon">
-</head>
+<link rel="apple-touch-icon" href="logo/icon.png">
+
+<!-- Apply the theme before first paint to avoid a flash -->
+<script>
+  (function () {
+    var saved = localStorage.getItem('theme');
+    var dark = saved ? saved === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
+    if (dark) document.documentElement.classList.add('dark-mode');
+  })();
+</script>
+
 <!-- Google tag (gtag.js) -->
 <script async src="https://www.googletagmanager.com/gtag/js?id=G-QVWZKPNML5"></script>
 <script>
@@ -15,46 +29,65 @@
 
   gtag('config', 'G-QVWZKPNML5');
 </script>
+</head>
 <body>
 
+<div class="bg-glow" aria-hidden="true"></div>
+
 <header class="site-header">
-    <div class="logo">SilentGroove</div>
-    <nav class="nav-links">
-        <button id="themeToggle" class="theme-btn">Dark Mode</button>
-        <a href="#" onclick="loadPage('home')">Library</a>
-        <a href="#" onclick="loadPage('about')">About</a>
-        <a href="#" onclick="loadPage('contact')">Contact</a>
-    </nav>
+    <div class="header-inner">
+        <a href="#" class="logo" data-page="home" aria-label="SilentGroove home">
+            <span class="logo-mark" aria-hidden="true"></span>
+            <span class="logo-text">Silent<span>Groove</span></span>
+        </a>
+
+        <nav class="nav-links" id="navLinks">
+            <a href="#" data-page="home" class="active">Library</a>
+            <a href="#" data-page="about">About</a>
+            <a href="#" data-page="contact">Contact</a>
+        </nav>
+
+        <div class="header-actions">
+            <button id="themeToggle" class="icon-btn theme-btn" type="button" aria-label="Toggle dark mode"></button>
+            <button id="menuToggle" class="icon-btn menu-btn" type="button" aria-label="Open menu" aria-expanded="false"></button>
+        </div>
+    </div>
 </header>
 
 <main id="main-content"></main>
 
-<div class="player-bar hidden">
-    <img id="playerThumbnail" class="player-thumb" src="" alt="">
-    <div class="player-info">
-        <button id="prevBtn" class="player-btn">⏮</button>
-        <button id="playPauseBtn" class="player-btn">▶</button>
-        <button id="nextBtn" class="player-btn">⏭</button>
-        <button id="shuffleBtn" class="control-button">🔀</button>
-        <span id="currentTrack">Aucune musique</span>
+<div class="player-bar hidden" role="region" aria-label="Player">
+    <div class="player-track">
+        <img id="playerThumbnail" class="player-thumb" src="" alt="">
+        <div class="player-text">
+            <span id="currentTrack">Aucune musique</span>
+            <span id="currentCategory" class="player-sub"></span>
+        </div>
     </div>
 
-    <div class="controls">
-        <span id="currentTime">0:00</span>
-        <input type="range" id="progress" value="0" step="1">
-        <span id="duration">0:00</span>
-
-        <div class="volume-control">
-            <button id="muteBtn">🔊</button>
-            <input type="range" id="volumeSlider" min="0" max="1" step="0.01" value="1">
+    <div class="player-center">
+        <div class="player-buttons">
+            <button id="shuffleBtn" class="icon-btn control-button" type="button" aria-label="Toggle shuffle"></button>
+            <button id="prevBtn" class="icon-btn player-btn" type="button" aria-label="Previous track"></button>
+            <button id="playPauseBtn" class="play-btn" type="button" aria-label="Play / pause"></button>
+            <button id="nextBtn" class="icon-btn player-btn" type="button" aria-label="Next track"></button>
         </div>
+        <div class="controls">
+            <span id="currentTime">0:00</span>
+            <input type="range" id="progress" class="range" value="0" min="0" max="100" step="1" aria-label="Seek">
+            <span id="duration">0:00</span>
+        </div>
+    </div>
+
+    <div class="volume-control">
+        <button id="muteBtn" class="icon-btn" type="button" aria-label="Mute"></button>
+        <input type="range" id="volumeSlider" class="range" min="0" max="1" step="0.01" value="1" aria-label="Volume">
     </div>
 </div>
 
-
 <audio id="audioPlayer"></audio>
 
-<script src="app.js"></script>
+<script src="app.js?v=3"></script>
 
 </body>
 </html>
